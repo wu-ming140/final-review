@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f766e">
+  <title>大学期末复习 · 六科合练</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/katex/katex.min.css">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">复</div>
+      <div class="brand-text">
+        <span class="brand-title">期末复习</span>
+        <span class="brand-sub">六科合练</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="save-note"><span class="save-check" aria-hidden="true">✓</span> 进度保存在本机</span>
+      <button type="button" class="reset-btn" id="resetBtn" title="清除本机保存的全部答题进度">
+        <span aria-hidden="true">↻</span> 重置进度
+      </button>
+    </div>
+  </header>
+
+  <main class="page">
+    <nav class="subject-tabs" id="subjectTabs" aria-label="科目"></nav>
+
+    <section class="subject-head">
+      <div class="subject-heading">
+        <div class="eyebrow" id="subjectEyebrow">当前科目</div>
+        <h1 id="subjectTitle">加载中</h1>
+        <p id="subjectDesc"></p>
+      </div>
+      <div class="top-stats" id="topStats" aria-live="polite"></div>
+    </section>
+
+    <div class="workspace">
+      <section class="question-card" id="questionCard" aria-live="polite"></section>
+      <aside class="answer-card" id="answerCard" aria-label="答题卡"></aside>
+    </div>
+
+    <footer class="footnote">
+      <span>题目与解析整理自本地期末资料，仅供复习参考；原卷来源、答案说明与待核对之处均保留在题目数据中。</span>
+    </footer>
+  </main>
+
+  <noscript>
+    <div class="noscript">本复习站需要启用 JavaScript 才能使用。</div>
+  </noscript>
+
+  <script src="assets/katex/katex.min.js"></script>
+  <script src="assets/katex/auto-render.min.js"></script>
+  <script src="assets/data.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
