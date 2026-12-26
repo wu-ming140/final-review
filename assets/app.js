@@ -53,7 +53,48 @@
     let s = line.trim();
     if (s.startsWith('|')) s = s.slice(1);
     if (s.endsWith('|')) s = s.slice(0, -1);
-    return s.split('|').map(function (c) { return c.trim(); });
+    const cells = [];
+    let current = '';
+    let inCode = false;
+    let math = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '`') {
+        inCode = !inCode;
+        current += ch;
+        continue;
+      }
+      if (!inCode && ch === '$') {
+        if (math === 0) {
+          if (s[i + 1] === '$') {
+            math = 2;
+            current += '$$';
+            i++;
+            continue;
+          }
+          math = 1;
+          current += '$';
+          continue;
+        }
+        if (math === 1) {
+          math = 0;
+          current += '$';
+          continue;
+        }
+        math = 0;
+        current += '$$';
+        i++;
+        continue;
+      }
+      if (ch === '|' && !inCode && math === 0) {
+        cells.push(current.trim());
+        current = '';
+        continue;
+      }
+      current += ch;
+    }
+    cells.push(current.trim());
+    return cells;
   }
 
   function isEmptyLine(line) { return !line || !line.trim(); }
@@ -63,8 +104,53 @@
   }
   function isListItem(line) { return /^\s*[-*]\s+/.test(line); }
   function isOrderedItem(line) { return /^\s*\d+[.)]\s+/.test(line); }
+  function isListMarker(line) { return isListItem(line) || isOrderedItem(line); }
+  function headingMatch(line) { return line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*$/); }
   function isQuote(line) { return /^\s*>\s?/.test(line); }
-  function isHr(line) { return /^\s*---+\s*$/.test(line); }
+  function isHr(line) { return /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line); }
+
+  function renderListBlock(items) {
+    if (!items.length) return '';
+    const indents = Array.from(new Set(items.map(function (it) { return it.indent; }))).sort(function (a, b) { return a - b; });
+    const levelOf = new Map();
+    indents.forEach(function (value, index) { levelOf.set(value, index); });
+    const root = { level: -1, children: [] };
+    const stack = [root];
+    items.forEach(function (item) {
+      const level = levelOf.get(item.indent);
+      while (stack.length > 1 && level <= stack[stack.length - 1].level) stack.pop();
+      const node = {
+        level: level,
+        tag: item.tag,
+        text: item.text,
+        children: []
+      };
+      stack[stack.length - 1].children.push(node);
+      stack.push(node);
+    });
+
+    function renderNodes(nodes) {
+      let html = '';
+      let i = 0;
+      while (i < nodes.length) {
+        const tag = nodes[i].tag;
+        let j = i;
+        while (j < nodes.length && nodes[j].tag === tag) j++;
+        html += '<' + tag + '>';
+        for (let k = i; k < j; k++) {
+          const node = nodes[k];
+          html += '<li>' + formatInline(escapeHtml(node.text));
+          if (node.children.length) html += renderNodes(node.children);
+          html += '</li>';
+        }
+        html += '</' + tag + '>';
+        i = j;
+      }
+      return html;
+    }
+
+    return renderNodes(root.children);
+  }
 
   function renderMarkdown(source) {
     if (source == null) return '';
@@ -97,6 +183,15 @@
         continue;
       }
 
+      // Headings.
+      const heading = headingMatch(line);
+      if (heading) {
+        const level = heading[1].length;
+        out.push('<h' + level + '>' + formatInline(escapeHtml(heading[2])) + '</h' + level + '>');
+        i++;
+        continue;
+      }
+
       // Fenced code block.
       if (isFence(line)) {
         i++;
@@ -119,7 +214,7 @@
           rows.push(splitTableRow(lines[i]));
           i++;
         }
-        let html = '<table class="md-table"><thead><tr>';
+        let html = '<div class="table-wrap"><table class="md-table"><thead><tr>';
         html += header.map(function (c) {
           return '<th>' + formatInline(escapeHtml(c)) + '</th>';
         }).join('');
@@ -129,34 +224,23 @@
             return '<td>' + formatInline(escapeHtml(c)) + '</td>';
           }).join('') + '</tr>';
         });
-        html += '</tbody></table>';
+        html += '</tbody></table></div>';
         out.push(html);
         continue;
       }
 
-      // Unordered list.
-      if (isListItem(line)) {
+      // Unordered and ordered lists, including nested lists.
+      if (isListMarker(line)) {
         const items = [];
-        while (i < lines.length && isListItem(lines[i])) {
-          items.push(lines[i].replace(/^\s*[-*]\s+/, ''));
+        while (i < lines.length && isListMarker(lines[i])) {
+          const m = lines[i].match(/^([ \t]*)([-*+]|\d+[.)])\s+(.*)$/);
+          if (!m) break;
+          const indent = m[1].replace(/\t/g, '    ').length;
+          const ordered = /^\d+[.)]$/.test(m[2]);
+          items.push({ indent: indent, tag: ordered ? 'ol' : 'ul', text: m[3] });
           i++;
         }
-        out.push('<ul>' + items.map(function (item) {
-          return '<li>' + formatInline(escapeHtml(item)) + '</li>';
-        }).join('') + '</ul>');
-        continue;
-      }
-
-      // Ordered list.
-      if (isOrderedItem(line)) {
-        const items = [];
-        while (i < lines.length && isOrderedItem(lines[i])) {
-          items.push(lines[i].replace(/^\s*\d+[.)]\s+/, ''));
-          i++;
-        }
-        out.push('<ol>' + items.map(function (item) {
-          return '<li>' + formatInline(escapeHtml(item)) + '</li>';
-        }).join('') + '</ol>');
+        out.push(renderListBlock(items));
         continue;
       }
 
@@ -181,7 +265,7 @@
       // Paragraph.
       const para = [];
       while (i < lines.length && !isEmptyLine(lines[i]) && !isFence(lines[i]) &&
-             !/^\s*\|/.test(lines[i]) && !isListItem(lines[i]) && !isOrderedItem(lines[i]) &&
+             !/^\s*\|/.test(lines[i]) && !isListMarker(lines[i]) && !headingMatch(lines[i]) &&
              !isQuote(lines[i]) && !isHr(lines[i]) && !/^\s*\$\$/.test(lines[i])) {
         para.push(lines[i]);
         i++;
@@ -218,7 +302,7 @@
    * ------------------------------------------------------------------ */
 
   function emptyStore() {
-    return { progress: {}, lastSubject: null };
+    return { progress: {}, lastSubject: null, mode: 'practice', lastDoc: {} };
   }
 
   function loadStore() {
@@ -229,7 +313,9 @@
         if (parsed && typeof parsed === 'object') {
           return {
             progress: parsed.progress && typeof parsed.progress === 'object' ? parsed.progress : {},
-            lastSubject: typeof parsed.lastSubject === 'string' ? parsed.lastSubject : null
+            lastSubject: typeof parsed.lastSubject === 'string' ? parsed.lastSubject : null,
+            mode: parsed.mode === 'study' ? 'study' : 'practice',
+            lastDoc: parsed.lastDoc && typeof parsed.lastDoc === 'object' ? parsed.lastDoc : {}
           };
         }
       }
@@ -293,11 +379,19 @@
     statusFilter: 'all',
     typeFilter: null,
     paperFilter: 'all',
+    mode: store.mode === 'study' ? 'study' : 'practice',
+    studyDocId: null,
+    currentStudyDoc: null,
     revealed: new Set(),
     multipleSelection: new Set()
   };
 
   const subjectTabsEl = $('#subjectTabs');
+  const viewSwitchEl = $('#viewSwitch');
+  const practiceWorkspaceEl = $('#practiceWorkspace');
+  const studyWorkspaceEl = $('#studyWorkspace');
+  const studyCardEl = $('#studyCard');
+  const tocCardEl = $('#tocCard');
   const questionCardEl = $('#questionCard');
   const answerCardEl = $('#answerCard');
   const topStatsEl = $('#topStats');
@@ -364,13 +458,34 @@
         '<span class="tab-icon">' + escapeHtml(s.icon) + '</span>' +
         '<span class="tab-name">' + escapeHtml(s.short) + '</span></button>';
     }).join('');
+    const activeTab = subjectTabsEl.querySelector('.subject-tab.active');
+    if (activeTab && typeof activeTab.scrollIntoView === 'function') {
+      try {
+        activeTab.scrollIntoView({ block: 'nearest', inline: 'center' });
+      } catch (e) { /* ignore */ }
+    }
+  }
+
+  function formatChars(count) {
+    const n = Number(count) || 0;
+    if (n >= 10000) {
+      return (n / 10000).toFixed(1).replace(/\.0$/, '') + ' 万字';
+    }
+    return n + ' 字';
   }
 
   function renderHeader() {
     const s = currentSubject();
-    subjectEyebrowEl.textContent = '当前科目';
+    subjectEyebrowEl.textContent = ui.mode === 'study' ? '学习资料' : '当前科目';
     subjectTitleEl.textContent = s.name;
-    subjectDescEl.textContent = s.desc || '';
+    if (ui.mode === 'study') {
+      const doc = ui.currentStudyDoc;
+      subjectDescEl.textContent = doc
+        ? doc.label + ' · 约 ' + formatChars(doc.chars)
+        : '正在加载学习资料…';
+    } else {
+      subjectDescEl.textContent = s.desc || '';
+    }
     const qs = subjectQuestions(s);
     const total = qs.length;
     const records = qs.map(getRecord).filter(function (r) { return r && r.state; });
@@ -381,6 +496,159 @@
       '<div class="stat"><span class="stat-label">已完成</span><strong>' + done + '</strong><span class="stat-total">/ ' + total + '</span></div>' +
       '<div class="stat dot"><span class="stat-label">已掌握</span><strong>' + correct + '</strong></div>' +
       '<div class="stat dot"><span class="stat-label">正确率</span><strong>' + (acc == null ? '—' : acc + '%') + '</strong></div>';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Study mode
+   * ------------------------------------------------------------------ */
+
+  let studyDataPromise = null;
+
+  function studyData() {
+    const data = window.STUDY_DATA;
+    return data && data.subjects ? data : null;
+  }
+
+  function loadStudyData() {
+    const existing = studyData();
+    if (existing) return Promise.resolve(existing);
+    if (studyDataPromise) return studyDataPromise;
+    studyDataPromise = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = 'assets/study.js';
+      script.async = true;
+      script.onload = function () {
+        const data = studyData();
+        if (data) resolve(data);
+        else {
+          studyDataPromise = null;
+          reject(new Error('学习资料数据为空'));
+        }
+      };
+      script.onerror = function () {
+        studyDataPromise = null;
+        reject(new Error('无法加载学习资料'));
+      };
+      document.head.appendChild(script);
+    });
+    return studyDataPromise;
+  }
+
+  function applyModeUI() {
+    const study = ui.mode === 'study';
+    practiceWorkspaceEl.classList.toggle('hidden', study);
+    studyWorkspaceEl.classList.toggle('hidden', !study);
+    topStatsEl.classList.toggle('hidden', study);
+    $$('.view-tab', viewSwitchEl).forEach(function (btn) {
+      const active = btn.dataset.view === ui.mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
+  function buildToc(content) {
+    const headings = Array.from(content.querySelectorAll('h1, h2, h3'));
+    if (!headings.length) {
+      tocCardEl.innerHTML = '';
+      return;
+    }
+    const items = headings.map(function (heading, index) {
+      heading.id = 'study-sec-' + index;
+      const level = Number(heading.tagName.slice(1));
+      return '<button type="button" class="toc-item level-' + level + '" data-toc="' + heading.id + '">' +
+        heading.innerHTML + '</button>';
+    });
+    const open = !!(window.matchMedia && window.matchMedia('(min-width: 1081px)').matches);
+    tocCardEl.innerHTML = '<details class="toc-details"' + (open ? ' open' : '') + '>' +
+      '<summary>目录<span class="toc-count">' + headings.length + ' 节</span></summary>' +
+      '<nav class="toc-list">' + items.join('') + '</nav></details>';
+  }
+
+  function renderStudyCard(doc, docs) {
+    ui.currentStudyDoc = doc;
+    store.lastDoc[ui.subjectId] = doc.id;
+    saveStore();
+    const tabs = docs.map(function (item) {
+      return '<button type="button" class="doc-tab' + (item.id === doc.id ? ' active' : '') +
+        '" data-doc="' + escapeHtml(item.id) + '" title="' + escapeHtml(item.title || item.label) +
+        '" role="tab" aria-selected="' + (item.id === doc.id ? 'true' : 'false') + '">' +
+        escapeHtml(item.label) + '</button>';
+    }).join('');
+    studyCardEl.innerHTML =
+      '<div class="study-toolbar">' +
+      '<div class="doc-tabs" role="tablist" aria-label="学习资料">' + tabs + '</div>' +
+      '<div class="study-toolbar-right">' +
+      '<span class="study-meta">约 ' + formatChars(doc.chars) + '</span>' +
+      '<button type="button" class="btn" data-action="to-practice">去做题</button>' +
+      '</div></div>' +
+      '<div class="study-content md-body" id="studyContent">' + renderMarkdown(doc.markdown) + '</div>';
+    const content = document.getElementById('studyContent');
+    if (!content) return;
+    renderMath(content);
+    buildToc(content);
+  }
+
+  async function renderStudy() {
+    if (ui.mode !== 'study') return;
+    const subject = currentSubject();
+    studyCardEl.innerHTML = '<div class="study-loading">正在加载学习资料…</div>';
+    tocCardEl.innerHTML = '';
+    let data;
+    try {
+      data = await loadStudyData();
+    } catch (err) {
+      if (ui.mode !== 'study' || ui.subjectId !== subject.id) return;
+      studyCardEl.innerHTML = '<div class="study-error">学习资料加载失败：' +
+        escapeHtml(err && err.message ? err.message : '未知错误') +
+        '<br>请确认 assets/study.js 与 index.html 在同一个网站目录中。</div>';
+      return;
+    }
+    if (ui.mode !== 'study' || ui.subjectId !== subject.id) return;
+    const subjectData = data.subjects && data.subjects[subject.id];
+    const docs = subjectData && Array.isArray(subjectData.docs) ? subjectData.docs : [];
+    if (!docs.length) {
+      ui.currentStudyDoc = null;
+      renderHeader();
+      studyCardEl.innerHTML = '<div class="study-empty">这个科目暂时没有学习资料。</div>';
+      tocCardEl.innerHTML = '';
+      return;
+    }
+    const doc = docs.find(function (d) { return d.id === ui.studyDocId; }) ||
+      docs.find(function (d) { return d.id === store.lastDoc[subject.id]; }) || docs[0];
+    renderStudyCard(doc, docs);
+    renderHeader();
+  }
+
+  function setStudyDoc(id) {
+    const subject = currentSubject();
+    const data = studyData();
+    const docs = data && data.subjects && data.subjects[subject.id] && data.subjects[subject.id].docs;
+    if (!docs || !docs.some(function (d) { return d.id === id; })) return;
+    ui.studyDocId = id;
+    store.lastDoc[subject.id] = id;
+    saveStore();
+    renderStudy();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function renderForMode() {
+    applyModeUI();
+    if (ui.mode === 'study') {
+      renderHeader();
+      renderStudy();
+    } else {
+      renderAll();
+    }
+  }
+
+  function setMode(mode) {
+    const next = mode === 'study' ? 'study' : 'practice';
+    if (ui.mode === next) return;
+    ui.mode = next;
+    store.mode = next;
+    saveStore();
+    renderForMode();
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
   /* ------------------------------------------------------------------ *
@@ -692,13 +960,15 @@
     ui.paperFilter = 'all';
     ui.revealed.clear();
     ui.multipleSelection.clear();
+    ui.studyDocId = null;
+    ui.currentStudyDoc = null;
     store.lastSubject = id;
     saveStore();
     applySubjectTheme(s);
     renderSubjectTabs();
     const q = firstUnseen();
     ui.currentId = q ? q.id : null;
-    renderAll();
+    renderForMode();
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
@@ -826,6 +1096,24 @@
     if (btn) setSubject(btn.dataset.subject);
   });
 
+  viewSwitchEl.addEventListener('click', function (e) {
+    const btn = e.target.closest('.view-tab');
+    if (btn) setMode(btn.dataset.view);
+  });
+
+  studyWorkspaceEl.addEventListener('click', function (e) {
+    const docBtn = e.target.closest('[data-doc]');
+    if (docBtn) { setStudyDoc(docBtn.dataset.doc); return; }
+    const tocBtn = e.target.closest('[data-toc]');
+    if (tocBtn) {
+      const target = document.getElementById(tocBtn.dataset.toc);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const actionEl = e.target.closest('[data-action]');
+    if (actionEl && actionEl.dataset.action === 'to-practice') setMode('practice');
+  });
+
   questionCardEl.addEventListener('click', function (e) {
     const actionEl = e.target.closest('[data-action]');
     if (actionEl) {
@@ -872,6 +1160,7 @@
     const tag = (e.target && e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (ui.mode !== 'practice') return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); goRelative(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); goRelative(1); }
     else if (e.key === 'Enter') {

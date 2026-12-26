@@ -35,16 +35,27 @@
         <h1 id="subjectTitle">加载中</h1>
         <p id="subjectDesc"></p>
       </div>
-      <div class="top-stats" id="topStats" aria-live="polite"></div>
+      <div class="head-tools">
+        <div class="view-switch" id="viewSwitch" role="tablist" aria-label="学习模式">
+          <button type="button" class="view-tab" data-view="practice" role="tab">刷题练习</button>
+          <button type="button" class="view-tab" data-view="study" role="tab">学习资料</button>
+        </div>
+        <div class="top-stats" id="topStats" aria-live="polite"></div>
+      </div>
     </section>
 
-    <div class="workspace">
+    <div class="workspace" id="practiceWorkspace">
       <section class="question-card" id="questionCard" aria-live="polite"></section>
       <aside class="answer-card" id="answerCard" aria-label="答题卡"></aside>
     </div>
 
+    <div class="study-workspace hidden" id="studyWorkspace">
+      <article class="study-card" id="studyCard" aria-live="polite"></article>
+      <aside class="toc-card" id="tocCard" aria-label="学习资料目录"></aside>
+    </div>
+
     <footer class="footnote">
-      <span>题目与解析整理自本地期末资料，仅供复习参考；原卷来源、答案说明与待核对之处均保留在题目数据中。</span>
+      <span>题目、解析与学习资料整理自本地期末资料，仅供复习参考；原卷来源、答案说明与待核对之处均保留在题目数据中。</span>
     </footer>
   </main>
 
