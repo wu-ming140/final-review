@@ -32,6 +32,22 @@
     });
   }
 
+  function stripOddBold(text) {
+    if (!text) return '';
+    return String(text).split(/(```[\s\S]*?```)/g).map(function (part) {
+      if (part.startsWith('```')) return part;
+      const codeSpans = [];
+      let safe = protectCodeSpans(part, codeSpans);
+      if ((safe.match(/\*\*/g) || []).length % 2 === 1) {
+        const index = safe.lastIndexOf('**');
+        safe = safe.slice(0, index) + safe.slice(index + 2);
+      }
+      return safe.replace(/\u0000(\d+)\u0000/g, function (_, index) {
+        return codeSpans[Number(index)] || '';
+      });
+    }).join('');
+  }
+
   function formatInline(escaped) {
     const codeSpans = [];
     let text = protectCodeSpans(escaped, codeSpans);
@@ -42,6 +58,15 @@
       if (part.length >= 2 && part[0] === '$' && part[part.length - 1] === '$') return part;
       part = part.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
       part = part.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+      part = part.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, label, url) {
+        if (/^(javascript|data|vbscript):/i.test(url)) return label;
+        if (!/^(https?:|mailto:|#|\/|\.{1,2}\/|[A-Za-z0-9_.-]+\/)/i.test(url) &&
+            !/\.(?:pptx|ppt|pdf|docx?|xlsx?|zip)$/i.test(url)) {
+          return label;
+        }
+        const download = /\.(?:pptx|ppt|zip)$/i.test(url) ? ' download' : '';
+        return '<a href="' + url + '" target="_blank" rel="noopener"' + download + '>' + label + '</a>';
+      });
       return part;
     }).join('');
     return out.replace(/\u0000(\d+)\u0000/g, function (_, index) {
@@ -314,7 +339,7 @@
           return {
             progress: parsed.progress && typeof parsed.progress === 'object' ? parsed.progress : {},
             lastSubject: typeof parsed.lastSubject === 'string' ? parsed.lastSubject : null,
-            mode: parsed.mode === 'study' ? 'study' : 'practice',
+            mode: parsed.mode === 'study' || parsed.mode === 'notebook' ? parsed.mode : 'practice',
             lastDoc: parsed.lastDoc && typeof parsed.lastDoc === 'object' ? parsed.lastDoc : {}
           };
         }
@@ -354,6 +379,7 @@
     if (!rec) return;
     delete rec.state;
     delete rec.selected;
+    delete rec.answerKeyUsed;
     if (rec.marked) map[q.id] = { marked: true };
     else delete map[q.id];
     saveStore();
@@ -379,7 +405,7 @@
     statusFilter: 'all',
     typeFilter: null,
     paperFilter: 'all',
-    mode: store.mode === 'study' ? 'study' : 'practice',
+    mode: store.mode === 'study' || store.mode === 'notebook' ? store.mode : 'practice',
     studyDocId: null,
     currentStudyDoc: null,
     revealed: new Set(),
@@ -390,6 +416,8 @@
   const viewSwitchEl = $('#viewSwitch');
   const practiceWorkspaceEl = $('#practiceWorkspace');
   const studyWorkspaceEl = $('#studyWorkspace');
+  const notebookWorkspaceEl = $('#notebookWorkspace');
+  const notebookCountEl = $('#notebookCount');
   const studyCardEl = $('#studyCard');
   const tocCardEl = $('#tocCard');
   const questionCardEl = $('#questionCard');
@@ -474,15 +502,58 @@
     return n + ' 字';
   }
 
+  function insightFor(q) {
+    const data = window.INSIGHT_DATA;
+    return data && data.questions ? (data.questions[q.id] || null) : null;
+  }
+
+  function currentAnswer(q) {
+    const insight = insightFor(q);
+    return (insight && insight.answer) || q.answer;
+  }
+
+  function effectiveAnswer(q, record) {
+    if (record && record.answerKeyUsed) return record.answerKeyUsed;
+    const insight = insightFor(q);
+    if (record && record.state && insight && insight.legacyAnswer) return insight.legacyAnswer;
+    return currentAnswer(q);
+  }
+
+  function legacyNote(q, record) {
+    if (!record || !record.state || record.answerKeyUsed) return '';
+    const insight = insightFor(q);
+    if (!insight || !insight.legacyAnswer) return '';
+    return '本题现行答案已修订为 ' + currentAnswer(q) + '；你的历史作答按原答案保留。';
+  }
+
+  function notebookQuestions() {
+    const s = currentSubject();
+    return subjectQuestions(s).filter(function (q) {
+      const rec = getRecord(q);
+      return !!(rec && (rec.state === 'wrong' || rec.marked));
+    });
+  }
+
+  function updateModeCounts() {
+    if (!notebookCountEl) return;
+    const count = notebookQuestions().length;
+    notebookCountEl.textContent = count ? String(count) : '';
+  }
+
   function renderHeader() {
     const s = currentSubject();
-    subjectEyebrowEl.textContent = ui.mode === 'study' ? '学习资料' : '当前科目';
+    subjectEyebrowEl.textContent = ui.mode === 'study' ? '学习资料' : (ui.mode === 'notebook' ? '错题本' : '当前科目');
     subjectTitleEl.textContent = s.name;
     if (ui.mode === 'study') {
       const doc = ui.currentStudyDoc;
       subjectDescEl.textContent = doc
         ? doc.label + ' · 约 ' + formatChars(doc.chars)
         : '正在加载学习资料…';
+    } else if (ui.mode === 'notebook') {
+      const list = notebookQuestions();
+      const wrongCount = list.filter(function (q) { const r = getRecord(q); return r && r.state === 'wrong'; }).length;
+      const markedCount = list.filter(function (q) { const r = getRecord(q); return r && r.marked; }).length;
+      subjectDescEl.textContent = '共 ' + list.length + ' 题 · 答错 ' + wrongCount + ' · 收藏 ' + markedCount;
     } else {
       subjectDescEl.textContent = s.desc || '';
     }
@@ -496,6 +567,7 @@
       '<div class="stat"><span class="stat-label">已完成</span><strong>' + done + '</strong><span class="stat-total">/ ' + total + '</span></div>' +
       '<div class="stat dot"><span class="stat-label">已掌握</span><strong>' + correct + '</strong></div>' +
       '<div class="stat dot"><span class="stat-label">正确率</span><strong>' + (acc == null ? '—' : acc + '%') + '</strong></div>';
+    updateModeCounts();
   }
 
   /* ------------------------------------------------------------------ *
@@ -536,14 +608,17 @@
 
   function applyModeUI() {
     const study = ui.mode === 'study';
-    practiceWorkspaceEl.classList.toggle('hidden', study);
+    const notebook = ui.mode === 'notebook';
+    practiceWorkspaceEl.classList.toggle('hidden', study || notebook);
     studyWorkspaceEl.classList.toggle('hidden', !study);
-    topStatsEl.classList.toggle('hidden', study);
+    notebookWorkspaceEl.classList.toggle('hidden', !notebook);
+    topStatsEl.classList.toggle('hidden', study || notebook);
     $$('.view-tab', viewSwitchEl).forEach(function (btn) {
       const active = btn.dataset.view === ui.mode;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     });
+    updateModeCounts();
   }
 
   function buildToc(content) {
@@ -636,13 +711,16 @@
     if (ui.mode === 'study') {
       renderHeader();
       renderStudy();
+    } else if (ui.mode === 'notebook') {
+      renderHeader();
+      renderNotebook();
     } else {
       renderAll();
     }
   }
 
   function setMode(mode) {
-    const next = mode === 'study' ? 'study' : 'practice';
+    const next = (mode === 'study' || mode === 'notebook') ? mode : 'practice';
     if (ui.mode === next) return;
     ui.mode = next;
     store.mode = next;
@@ -693,7 +771,7 @@
       marked: base.filter(function (q) { return statusMatches(q, 'marked'); }).length
     };
     const statusTabs = [
-      ['all', '全部'], ['unseen', '未做'], ['wrong', '错题'], ['marked', '标记']
+      ['all', '全部'], ['unseen', '未做'], ['wrong', '错题'], ['marked', '收藏']
     ].map(function (pair) {
       const value = pair[0], label = pair[1];
       return '<button type="button" class="filter-tab' + (ui.statusFilter === value ? ' active' : '') +
@@ -745,7 +823,7 @@
       '<span><i class="l-correct"></i>答对</span>' +
       '<span><i class="l-wrong"></i>答错</span>' +
       '<span><i class="l-current"></i>当前题</span>' +
-      '<span><i class="l-marked">★</i>标记</span>' +
+      '<span><i class="l-marked">★</i>收藏</span>' +
       '</div>';
   }
 
@@ -762,14 +840,15 @@
     return '阅读材料';
   }
 
-  function answerDisplay(q) {
+  function answerDisplay(q, answerKey) {
+    const key = answerKey == null ? q.answer : answerKey;
     if (q.type === 'tf') {
-      const ans = String(q.answer || '');
+      const ans = String(key || '');
       const picked = (q.options || []).filter(function (o) { return ans.indexOf(o.key) !== -1; })
         .map(function (o) { return o.text; });
       return picked.length ? picked.join(' / ') : ans;
     }
-    return String(q.answer || '');
+    return String(key || '');
   }
 
   function selectedFor(q, record) {
@@ -778,17 +857,60 @@
     return [];
   }
 
+  function selectedDisplay(q, record) {
+    const selected = record && Array.isArray(record.selected) ? record.selected : [];
+    if (!selected.length) return '';
+    if (q.type === 'tf') {
+      return (q.options || []).filter(function (o) { return selected.indexOf(o.key) !== -1; })
+        .map(function (o) { return o.text; }).join(' / ');
+    }
+    return selected.join('');
+  }
+
+  function collapseBlock(innerHtml) {
+    return '<div class="collapse-block"><div class="collapse-inner">' + innerHtml + '</div>' +
+      '<button type="button" class="collapse-btn" data-expand hidden>展开剩下的解析</button></div>';
+  }
+
+  function detailedExplanationHtml(q) {
+    const insight = insightFor(q);
+    let explanation = (insight && insight.explanation) || q.explanation || '';
+    explanation = String(explanation).replace(/^[。．.，,；;：:\s]+/, '')
+      .replace(/^(?:解析|答案解析)\s*[:：]\s*/, '');
+    const knowledge = insight && insight.knowledge;
+    if (!explanation && !knowledge) return '';
+    let body = '';
+    if (explanation) body += renderMarkdown(explanation);
+    if (knowledge) {
+      body += '<div class="knowledge-block"><div class="knowledge-label">知识点</div>' +
+        renderMarkdown(knowledge) + '</div>';
+    }
+    return '<div class="explanation"><div class="explanation-label">详细解析</div>' +
+      '<div class="explanation-body">' + collapseBlock(body) + '</div></div>';
+  }
+
+  function setupExpanders(root) {
+    $$('.collapse-block', root).forEach(function (block) {
+      const inner = $('.collapse-inner', block);
+      const btn = $('.collapse-btn', block);
+      if (!inner || !btn) return;
+      btn.hidden = !(inner.scrollHeight > inner.clientHeight + 4);
+      btn.setAttribute('aria-expanded', 'false');
+    });
+  }
+
   function optionsHtml(q, record) {
     if (!q.options || !q.options.length) return '';
     const status = record && record.state;
     const selected = selectedFor(q, record);
     const isMultiple = q.type === 'multiple';
     const answered = !!status;
+    const answer = effectiveAnswer(q, record);
     const html = q.options.map(function (o) {
       let cls = 'option';
       if (isMultiple) cls += ' multi';
       if (answered) {
-        if (String(q.answer || '').indexOf(o.key) !== -1) cls += ' correct';
+        if (String(answer || '').indexOf(o.key) !== -1) cls += ' correct';
         else if (selected.indexOf(o.key) !== -1) cls += ' wrong';
       } else if (selected.indexOf(o.key) !== -1) {
         cls += ' selected';
@@ -811,19 +933,16 @@
   function resultBanner(q, record) {
     if (!record || !record.state) return '';
     const correct = record.state === 'correct';
-    const selected = Array.isArray(record.selected) ? record.selected : [];
-    const your = selected.length ? selected.join('') : '';
-    let yourDisplay = your;
-    if (q.type === 'tf' && selected.length) {
-      yourDisplay = (q.options || []).filter(function (o) { return selected.indexOf(o.key) !== -1; })
-        .map(function (o) { return o.text; }).join(' / ');
-    }
-    let detail = '应选 ' + answerDisplay(q);
+    const yourDisplay = selectedDisplay(q, record);
+    let detail = '应选 ' + answerDisplay(q, effectiveAnswer(q, record));
     if (yourDisplay) detail += ' · 你的答案 ' + yourDisplay;
+    const note = legacyNote(q, record);
     return '<div class="result-banner ' + (correct ? 'correct' : 'wrong') + '">' +
       '<span class="result-icon">' + (correct ? '✓' : '✗') + '</span>' +
       '<div><div>' + (correct ? '答对了' : '答错了') + '</div>' +
-      '<div class="result-detail">' + escapeHtml(detail) + '</div></div></div>';
+      '<div class="result-detail">' + escapeHtml(detail) + '</div>' +
+      (note ? '<div class="result-detail legacy-note">' + escapeHtml(note) + '</div>' : '') +
+      '</div></div>';
   }
 
   function selfPanelHtml(q) {
@@ -843,10 +962,8 @@
         (correct ? '已掌握' : '这题还没掌握') + '<div class="result-detail">' +
         (correct ? '你的自评：答对' : '你的自评：答错') + '</div></div></div>';
     }
-    const answerBody = renderMarkdown(q.answerText || q.answer || '');
-    const explanation = q.explanation ? '<div class="explanation">' +
-      '<div class="explanation-label">解析</div><div class="explanation-body">' +
-      renderMarkdown(q.explanation) + '</div></div>' : '';
+    const answerBody = renderMarkdown(stripOddBold(q.answerText || q.answer || ''));
+    const explanation = detailedExplanationHtml(q);
     let actions = '';
     if (!status) {
       actions = '<div class="self-actions">' +
@@ -854,12 +971,12 @@
         '<button type="button" class="btn btn-danger" data-action="self-wrong">我答错了</button></div>';
     }
     return banner + '<div class="answer-panel"><div class="panel-label">参考答案</div>' +
-      '<div class="answer-body">' + answerBody + '</div></div>' + explanation + actions;
+      '<div class="answer-body">' + collapseBlock(answerBody) + '</div></div>' + explanation + actions;
   }
 
   function questionCardEmptyHtml() {
     return '<div class="empty-state"><h2>当前筛选下没有题目</h2>' +
-      '<p>可以切换上方的“全部 / 未做 / 错题 / 标记”，或清空类型、试卷筛选。</p></div>';
+      '<p>可以切换上方的“全部 / 未做 / 错题 / 收藏”，或清空类型、试卷筛选。</p></div>';
   }
 
   function questionCardHtml(q) {
@@ -877,10 +994,7 @@
       '</div>';
     const options = auto ? optionsHtml(q, record) : '';
     const feedback = auto ? resultBanner(q, record) : '';
-    const explanation = auto && status && q.explanation
-      ? '<div class="explanation"><div class="explanation-label">解析</div>' +
-        '<div class="explanation-body">' + renderMarkdown(q.explanation) + '</div></div>'
-      : '';
+    const explanation = auto && status ? detailedExplanationHtml(q) : '';
     const selfPanel = auto ? '' : selfPanelHtml(q);
     const canRedo = !!(status || ui.revealed.has(q.id) || (q.type === 'multiple' && ui.multipleSelection.size));
     const pos = filteredPosition(q.id);
@@ -893,8 +1007,8 @@
       '<div class="q-title-row"><span class="q-index">' + q.index + '</span>' +
       '<span class="q-type">' + escapeHtml(q.typeLabel || '') + '</span></div>' +
       meta + '</div>' +
-      '<button type="button" class="star-btn' + (marked ? ' marked' : '') + '" data-action="mark" aria-label="标记本题">' +
-      (marked ? '★ 已标记' : '☆ 标记') + '</button></div>' +
+      '<button type="button" class="star-btn' + (marked ? ' marked' : '') + '" data-action="mark" aria-label="收藏本题">' +
+      (marked ? '★ 已收藏' : '☆ 收藏') + '</button></div>' +
       context +
       '<div class="stem">' + renderMarkdown(q.stem) + '</div>' +
       options + feedback + explanation + selfPanel +
@@ -918,6 +1032,100 @@
     }
     questionCardEl.innerHTML = questionCardHtml(q);
     renderMath(questionCardEl);
+    setupExpanders(questionCardEl);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Notebook
+   * ------------------------------------------------------------------ */
+
+  function notebookOptionsHtml(q, record) {
+    if (!q.options || !q.options.length) return '';
+    const answer = effectiveAnswer(q, record);
+    const selected = record && Array.isArray(record.selected) ? record.selected : [];
+    return '<div class="nb-options">' + q.options.map(function (o) {
+      let cls = 'nb-option';
+      if (String(answer || '').indexOf(o.key) !== -1) cls += ' correct';
+      else if (selected.indexOf(o.key) !== -1) cls += ' wrong';
+      return '<div class="' + cls + '"><span class="letter">' + escapeHtml(o.key) + '</span>' +
+        '<span class="opt-text">' + formatInline(escapeHtml(o.text)) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function notebookAnswerHtml(q, record) {
+    if (AUTO_TYPES.has(q.type)) {
+      const answer = effectiveAnswer(q, record);
+      const selected = selectedDisplay(q, record);
+      let html = '<div class="nb-answer-line"><span class="nb-answer-label">正确答案</span>' +
+        '<strong>' + escapeHtml(answerDisplay(q, answer)) + '</strong>';
+      if (selected) html += '<span class="nb-your">你的答案：' + escapeHtml(selected) + '</span>';
+      html += '</div>';
+      const note = legacyNote(q, record);
+      if (note) html += '<div class="nb-legacy-note">' + escapeHtml(note) + '</div>';
+      return html;
+    }
+    return '<div class="nb-answer-line"><span class="nb-answer-label">参考答案</span></div>' +
+      '<div class="nb-reference">' + collapseBlock(renderMarkdown(stripOddBold(q.answerText || q.answer || ''))) + '</div>';
+  }
+
+  function notebookCardHtml(q) {
+    const record = getRecord(q);
+    const status = record && record.state;
+    const marked = !!(record && record.marked);
+    let badges = '';
+    if (status === 'wrong') badges += '<span class="nb-badge wrong">答错</span>';
+    if (marked) badges += '<span class="nb-badge mark">收藏</span>';
+    if (status === 'correct') badges += '<span class="nb-badge correct">已掌握</span>';
+    let context = '';
+    if (q.context) {
+      context = '<details class="context nb-context"><summary>' + escapeHtml(contextLabel(q)) +
+        '</summary><div class="context-body">' + renderMarkdown(q.context) + '</div></details>';
+    }
+    const meta = '<div class="q-meta"><span class="q-source">' + escapeHtml(q.source || '') + '</span>' +
+      (q.topic ? '<span class="sep">·</span><span class="q-topic">' + escapeHtml(q.topic) + '</span>' : '') +
+      '</div>';
+    return '<article class="notebook-card">' +
+      '<div class="nb-head"><div class="nb-title">' +
+      '<span class="nb-index">' + q.index + '</span>' +
+      '<span class="q-type">' + escapeHtml(q.typeLabel || '') + '</span>' +
+      '</div><div class="nb-badges">' + badges + '</div></div>' +
+      meta + context +
+      '<div class="stem nb-stem">' + renderMarkdown(q.stem) + '</div>' +
+      notebookOptionsHtml(q, record) +
+      notebookAnswerHtml(q, record) +
+      detailedExplanationHtml(q) +
+      '<div class="nb-footer"><button type="button" class="btn btn-primary" data-nb-open="' +
+      escapeHtml(q.id) + '">去做这道题</button></div></article>';
+  }
+
+  function renderNotebook() {
+    const list = notebookQuestions();
+    if (!list.length) {
+      notebookWorkspaceEl.innerHTML = '<div class="notebook-empty">' +
+        '<h2>错题本目前是空的</h2>' +
+        '<p>刷题时答错，或点击题目右上角的“收藏”，题目会自动进入错题本。</p>' +
+        '<button type="button" class="btn btn-primary" data-action="to-practice">去刷题</button>' +
+        '</div>';
+      return;
+    }
+    const cards = list.map(notebookCardHtml).join('');
+    notebookWorkspaceEl.innerHTML = '<div class="notebook-intro"><div>' +
+      '<h2>错题本</h2><p>答错或收藏的题会自动收在这里；每题都带上正确答案、参考答案和详细解析。</p>' +
+      '</div><div class="notebook-total">共 ' + list.length + ' 题</div></div>' +
+      '<div class="notebook-list">' + cards + '</div>';
+    renderMath(notebookWorkspaceEl);
+    setupExpanders(notebookWorkspaceEl);
+  }
+
+  function openNotebookQuestion(id) {
+    const q = getQuestionById(id);
+    if (!q) return;
+    ui.statusFilter = 'all';
+    ui.typeFilter = null;
+    ui.paperFilter = 'all';
+    ui.currentId = id;
+    ui.multipleSelection.clear();
+    setMode('practice');
   }
 
   /* ------------------------------------------------------------------ *
@@ -999,8 +1207,9 @@
       return;
     }
     const selected = [key];
-    const correct = String(q.answer || '') === key;
-    patchRecord(q, { state: correct ? 'correct' : 'wrong', selected: selected });
+    const answer = currentAnswer(q);
+    const correct = String(answer || '') === key;
+    patchRecord(q, { state: correct ? 'correct' : 'wrong', selected: selected, answerKeyUsed: answer });
     renderAll();
   }
 
@@ -1009,9 +1218,10 @@
     if (!q || q.type !== 'multiple') return;
     const chosen = Array.from(ui.multipleSelection).sort();
     if (!chosen.length) return;
-    const target = String(q.answer || '').split('').sort();
+    const answer = currentAnswer(q);
+    const target = String(answer || '').split('').sort();
     const correct = chosen.length === target.length && chosen.every(function (v, i) { return v === target[i]; });
-    patchRecord(q, { state: correct ? 'correct' : 'wrong', selected: chosen });
+    patchRecord(q, { state: correct ? 'correct' : 'wrong', selected: chosen, answerKeyUsed: answer });
     ui.multipleSelection.clear();
     renderAll();
   }
@@ -1078,13 +1288,13 @@
   }
 
   function resetProgress() {
-    if (!window.confirm('确定清除本机保存的全部答题进度与标记吗？此操作不可恢复。')) return;
+    if (!window.confirm('确定清除本机保存的全部答题进度与收藏吗？此操作不可恢复。')) return;
     store.progress = {};
     store.lastSubject = ui.subjectId;
     saveStore();
     ui.revealed.clear();
     ui.multipleSelection.clear();
-    renderAll();
+    renderForMode();
   }
 
   /* ------------------------------------------------------------------ *
@@ -1112,6 +1322,25 @@
     }
     const actionEl = e.target.closest('[data-action]');
     if (actionEl && actionEl.dataset.action === 'to-practice') setMode('practice');
+  });
+
+  notebookWorkspaceEl.addEventListener('click', function (e) {
+    const openBtn = e.target.closest('[data-nb-open]');
+    if (openBtn) { openNotebookQuestion(openBtn.dataset.nbOpen); return; }
+    const actionEl = e.target.closest('[data-action="to-practice"]');
+    if (actionEl) setMode('practice');
+  });
+
+  document.addEventListener('click', function (e) {
+    const btn = e.target.closest('[data-expand]');
+    if (!btn) return;
+    const block = btn.closest('.collapse-block');
+    if (!block) return;
+    const inner = $('.collapse-inner', block);
+    if (!inner) return;
+    const expanded = inner.classList.toggle('expanded');
+    btn.textContent = expanded ? '收起解析' : '展开剩下的解析';
+    btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
   });
 
   questionCardEl.addEventListener('click', function (e) {

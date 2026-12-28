@@ -176,6 +176,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .study-content .code-block { font-size: 13px; }
 .study-content .math-block { margin: 12px 0; }
 .study-content blockquote { margin: 12px 0; padding: 8px 14px; }
+.study-content a { color: var(--subject); font-weight: 650; text-decoration: underline; text-underline-offset: 2px; }
+.study-content a:hover { color: #0f172a; }
 .study-loading, .study-error { padding: 46px 20px; text-align: center; color: var(--muted); }
 .study-error { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; border-radius: 14px; }
 .study-empty { padding: 46px 20px; text-align: center; color: var(--muted); }
@@ -205,6 +207,88 @@ button { -webkit-tap-highlight-color: transparent; }
 .toc-item.level-2 { padding-left: 17px; font-weight: 600; }
 .toc-item.level-3 { padding-left: 29px; font-size: 11.5px; color: #64748b; }
 .toc-item .katex { font-size: 1em; }
+
+/* ---------- collapsible explanation / answer ---------- */
+.collapse-block { min-width: 0; }
+.collapse-inner { position: relative; max-height: 280px; overflow: hidden; }
+.collapse-inner.expanded { max-height: none; overflow: visible; }
+.collapse-inner:not(.expanded)::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 58px;
+  background: linear-gradient(rgba(255, 255, 255, 0), #fff); pointer-events: none;
+}
+.answer-panel .collapse-inner:not(.expanded)::after {
+  background: linear-gradient(rgba(248, 250, 252, 0), #f8fafc);
+}
+.collapse-btn {
+  margin-top: 7px; border: 0; background: transparent; color: var(--subject);
+  font-size: 12.5px; font-weight: 700; padding: 4px 0; cursor: pointer;
+}
+.collapse-btn:hover { text-decoration: underline; }
+.collapse-btn[hidden] { display: none; }
+.knowledge-block { margin-top: 15px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.knowledge-label { font-size: 11px; color: var(--muted-2); letter-spacing: .12em; margin-bottom: 6px; }
+.legacy-note { color: #b45309 !important; }
+.result-banner .legacy-note { margin-top: 4px; }
+.view-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px;
+  padding: 0 4px; margin-left: 5px; border-radius: 999px; background: var(--subject-soft);
+  color: var(--subject); font-size: 10px; font-weight: 800; vertical-align: 1px;
+}
+.view-count:empty { display: none; }
+
+/* ---------- notebook ---------- */
+.notebook-workspace { display: block; }
+.notebook-intro {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  background: #fff; border: 1px solid rgba(226, 232, 240, .82); border-radius: 16px;
+  box-shadow: var(--shadow-soft); padding: 14px 20px; margin-bottom: 16px;
+}
+.notebook-intro strong { color: #0f172a; }
+.notebook-intro h2 { margin: 0; color: #0f172a; font-size: 16px; }
+.notebook-intro p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+.notebook-total { color: var(--subject); font-size: 13px; font-weight: 800; white-space: nowrap; }
+.notebook-list { display: flex; flex-direction: column; gap: 18px; }
+.notebook-card {
+  background: #fff; border: 1px solid rgba(226, 232, 240, .82); border-radius: 18px;
+  box-shadow: var(--shadow); padding: 22px 26px 18px; min-width: 0;
+}
+.nb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.nb-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nb-index { font-size: 26px; line-height: 1; font-weight: 800; letter-spacing: -.05em; color: #0f172a; }
+.nb-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.nb-badge { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.nb-badge.wrong { background: var(--red-soft); color: #b91c1c; }
+.nb-badge.mark { background: var(--amber-soft); color: #b45309; }
+.nb-badge.correct { background: var(--green-soft); color: #15803d; }
+.notebook-card .q-meta { margin-top: 6px; }
+.nb-stem { font-size: 17px; margin: 10px 0 12px; }
+.nb-context { margin: 12px 0; }
+.nb-options { display: flex; flex-direction: column; gap: 7px; margin: 10px 0 14px; }
+.nb-option {
+  display: flex; align-items: flex-start; gap: 10px; padding: 8px 11px; border: 1px solid var(--border);
+  border-radius: 10px; color: #334155; font-size: 13.5px; line-height: 1.6; background: #fff;
+}
+.nb-option .letter {
+  flex: 0 0 24px; width: 24px; height: 24px; display: grid; place-items: center;
+  border-radius: 7px; background: #f1f5f9; color: #475569; font-size: 12px; font-weight: 800;
+}
+.nb-option.correct { border-color: #86efac; background: #f0fdf4; }
+.nb-option.correct .letter { background: var(--green); color: #fff; }
+.nb-option.wrong { border-color: #fca5a5; background: #fef2f2; }
+.nb-option.wrong .letter { background: var(--red); color: #fff; }
+.nb-answer-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 12px 0 0; font-size: 14px; color: #334155; }
+.nb-answer-label { color: var(--subject); font-size: 12px; font-weight: 800; letter-spacing: .04em; }
+.nb-answer-line strong { color: #0f172a; font-size: 16px; }
+.nb-your { color: var(--muted); font-size: 12.5px; }
+.nb-legacy-note { color: #b45309; font-size: 12px; margin-top: 4px; }
+.nb-reference { margin-top: 8px; }
+.nb-footer { display: flex; justify-content: flex-end; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-2); }
+.notebook-empty {
+  background: #fff; border: 1px solid rgba(226, 232, 240, .82); border-radius: 18px;
+  box-shadow: var(--shadow); padding: 52px 22px; text-align: center; color: var(--muted);
+}
+.notebook-empty h2 { margin: 0 0 8px; color: #0f172a; font-size: 20px; }
+.notebook-empty p { margin: 0 0 18px; font-size: 13px; }
 
 /* ---------- question card ---------- */
 .question-card {
@@ -465,6 +549,12 @@ button { -webkit-tap-highlight-color: transparent; }
   .stat strong { font-size: 16px; }
   .question-card { padding: 18px 16px 16px; border-radius: 16px; }
   .study-card { padding: 0 16px 24px; border-radius: 16px; }
+  .notebook-card { padding: 18px 14px 14px; border-radius: 16px; }
+  .notebook-intro { padding: 12px 14px; border-radius: 14px; }
+  .notebook-empty { padding: 40px 16px; border-radius: 16px; }
+  .nb-index { font-size: 23px; }
+  .nb-stem { font-size: 16px; }
+  .nb-option { font-size: 13px; padding: 8px 9px; }
   .study-toolbar { top: 60px; padding: 12px 0 10px; }
   .study-content { font-size: 14.5px; line-height: 1.85; }
   .study-content h1, .study-content h2, .study-content h3, .study-content h4,

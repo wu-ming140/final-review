@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f766e">
+  <meta name="description" content="六科期末复习：1464 道题、学习资料、考情分析、详细解析和错题本；可离线使用。">
+  <meta property="og:title" content="大学期末复习 · 六科合练">
+  <meta property="og:description" content="六科 1464 道题 + 学习资料 + 考情分析 + 详细解析 + 错题本。">
   <title>大学期末复习 · 六科合练</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/katex/katex.min.css">
@@ -20,7 +23,7 @@
     </div>
     <div class="top-actions">
       <span class="save-note"><span class="save-check" aria-hidden="true">✓</span> 进度保存在本机</span>
-      <button type="button" class="reset-btn" id="resetBtn" title="清除本机保存的全部答题进度">
+      <button type="button" class="reset-btn" id="resetBtn" title="清除本机保存的全部答题进度与收藏">
         <span aria-hidden="true">↻</span> 重置进度
       </button>
     </div>
@@ -39,6 +42,7 @@
         <div class="view-switch" id="viewSwitch" role="tablist" aria-label="学习模式">
           <button type="button" class="view-tab" data-view="practice" role="tab">刷题练习</button>
           <button type="button" class="view-tab" data-view="study" role="tab">学习资料</button>
+          <button type="button" class="view-tab" data-view="notebook" role="tab">错题本<span class="view-count" id="notebookCount"></span></button>
         </div>
         <div class="top-stats" id="topStats" aria-live="polite"></div>
       </div>
@@ -54,6 +58,8 @@
       <aside class="toc-card" id="tocCard" aria-label="学习资料目录"></aside>
     </div>
 
+    <div class="notebook-workspace hidden" id="notebookWorkspace" aria-live="polite"></div>
+
     <footer class="footnote">
       <span>题目、解析与学习资料整理自本地期末资料，仅供复习参考；原卷来源、答案说明与待核对之处均保留在题目数据中。</span>
     </footer>
@@ -66,6 +72,7 @@
   <script src="assets/katex/katex.min.js"></script>
   <script src="assets/katex/auto-render.min.js"></script>
   <script src="assets/data.js"></script>
+  <script src="assets/insights.js"></script>
   <script src="assets/app.js"></script>
 </body>
 </html>
