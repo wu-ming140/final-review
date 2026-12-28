@@ -212,13 +212,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .collapse-block { min-width: 0; }
 .collapse-inner { position: relative; max-height: 280px; overflow: hidden; }
 .collapse-inner.expanded { max-height: none; overflow: visible; }
-.collapse-inner:not(.expanded)::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 58px;
-  background: linear-gradient(rgba(255, 255, 255, 0), #fff); pointer-events: none;
-}
-.answer-panel .collapse-inner:not(.expanded)::after {
-  background: linear-gradient(rgba(248, 250, 252, 0), #f8fafc);
-}
 .collapse-btn {
   margin-top: 7px; border: 0; background: transparent; color: var(--subject);
   font-size: 12.5px; font-weight: 700; padding: 4px 0; cursor: pointer;
