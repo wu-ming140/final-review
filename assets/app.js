@@ -889,6 +889,13 @@
       '<div class="explanation-body">' + collapseBlock(body) + '</div></div>';
   }
 
+  function warningHtml(q) {
+    const insight = insightFor(q);
+    if (!insight || !insight.warning) return '';
+    return '<div class="ai-review"><div class="ai-review-title">⚠ 智能判定建议</div>' +
+      '<div class="ai-review-body">' + renderMarkdown(insight.warning) + '</div></div>';
+  }
+
   function setupExpanders(root) {
     $$('.collapse-block', root).forEach(function (block) {
       const inner = $('.collapse-inner', block);
@@ -1011,6 +1018,7 @@
       (marked ? '★ 已收藏' : '☆ 收藏') + '</button></div>' +
       context +
       '<div class="stem">' + renderMarkdown(q.stem) + '</div>' +
+      warningHtml(q) +
       options + feedback + explanation + selfPanel +
       '<div class="q-footer"><div class="q-footer-left">' +
       '<button type="button" class="btn" data-action="prev"' + (prev ? ' disabled' : '') + '>← 上一题</button>' +
@@ -1091,6 +1099,7 @@
       '</div><div class="nb-badges">' + badges + '</div></div>' +
       meta + context +
       '<div class="stem nb-stem">' + renderMarkdown(q.stem) + '</div>' +
+      warningHtml(q) +
       notebookOptionsHtml(q, record) +
       notebookAnswerHtml(q, record) +
       detailedExplanationHtml(q) +
