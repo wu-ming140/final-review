@@ -587,7 +587,7 @@
     if (studyDataPromise) return studyDataPromise;
     studyDataPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = 'assets/study.js';
+      script.src = 'assets/study.js?v=20261229';
       script.async = true;
       script.onload = function () {
         const data = studyData();
